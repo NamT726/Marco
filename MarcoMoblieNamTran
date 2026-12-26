@@ -1,0 +1,177 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local isRunning = false
+local lockedTools = {}
+
+-- Xóa UI cũ nếu có
+local playerGui = player:WaitForChild("PlayerGui")
+if playerGui:FindFirstChild("MarcoNamTranUI") then
+    playerGui.MarcoNamTranUI:Destroy()
+end
+
+-- Tạo nút tròn Marco Nam Tran (chữ mỏng)
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "MarcoNamTranUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 75, 0, 75)
+toggleBtn.Position = UDim2.new(0.5, -37, 0.15, 0)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 40, 40) -- Đỏ = TẮT
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Font = Enum.Font.Gotham -- Chữ mỏng
+toggleBtn.TextSize = 12
+toggleBtn.TextWrapped = true
+toggleBtn.Text = "Marco\nNam Tran"
+toggleBtn.AutoButtonColor = false
+toggleBtn.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(1, 0)
+corner.Parent = toggleBtn
+
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 1.5
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Parent = toggleBtn
+
+-- Kiểm tra vật phẩm hợp lệ (chỉ lấy Mentos/Mentos Bag, bỏ qua nắm đấm và điện thoại)
+local function isValidMentos(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    local name = string.lower(tool.Name)
+
+    -- Chặn tuyệt đối nắm đấm, điện thoại và vũ khí
+    local blacklist = {"punch", "fist", "combat", "đấm", "phone", "điện thoại", "gun", "knife", "bat"}
+    for _, badWord in ipairs(blacklist) do
+        if string.find(name, badWord, 1, true) then
+            return false
+        end
+    end
+
+    -- Chỉ cho phép vật phẩm có chữ mentos
+    return string.find(name, "mentos", 1, true) ~= nil
+end
+
+-- Chụp lại tối đa 6 ô Mentos/Mentos Bag đang có trên thanh Hotbar 1 -> 6
+local function captureHotbar()
+    lockedTools = {}
+    local char = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+    if not char or not backpack then return end
+
+    local list = {}
+
+    -- Kiểm tra món đang cầm trên tay trước
+    local equipped = char:FindFirstChildOfClass("Tool")
+    if isValidMentos(equipped) then
+        table.insert(list, equipped)
+    end
+
+    -- Lấy tiếp các hộp/túi Mentos trong thanh công cụ cho đủ 6 ô
+    for _, item in ipairs(backpack:GetChildren()) do
+        if isValidMentos(item) then
+            table.insert(list, item)
+            if #list >= 6 then break end
+        end
+    end
+
+    for i = 1, 6 do
+        lockedTools[i] = list[i]
+    end
+end
+
+-- Hàm bật/tắt trạng thái
+local function toggleMacro()
+    isRunning = not isRunning
+    if isRunning then
+        captureHotbar() -- Khóa đúng 6 ô Mentos lúc bấm bật
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 200, 80) -- Xanh = BẬT
+    else
+        lockedTools = {}
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 40, 40) -- Đỏ = TẮT
+    end
+end
+
+-- Xử lý kéo thả & chạm bật/tắt mượt mà
+local dragging = false
+local dragStart, startPos, moved
+
+toggleBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        moved = false
+        dragStart = input.Position
+        startPos = toggleBtn.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        if delta.Magnitude > 6 then
+            moved = true
+            toggleBtn.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if dragging then
+            dragging = false
+            if not moved then
+                toggleMacro()
+            end
+        end
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.F then
+        toggleMacro()
+    end
+end)
+
+-- Vòng lặp ăn và bóc đều từ 1 -> 6
+task.spawn(function()
+    while true do
+        if isRunning then
+            local char = player.Character
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+            local backpack = player:FindFirstChild("Backpack")
+            local acted = false
+
+            if humanoid and backpack then
+                for i = 1, 6 do
+                    if not isRunning then break end
+                    local tool = lockedTools[i]
+                    if tool and tool.Parent and (tool.Parent == backpack or tool.Parent == char) then
+                        acted = true
+                        humanoid:EquipTool(tool)
+                        task.wait(0.03)
+                        if not isRunning then break end
+                        if tool.Parent == char then
+                            tool:Activate()
+                        end
+                        task.wait(0.03)
+                    end
+                end
+            end
+
+            -- Chốt nghỉ an toàn chống đơ khi đã ăn hết cả 6 ô
+            if not acted then
+                task.wait(0.1)
+            end
+        else
+            task.wait(0.1)
+        end
+    end
+end)
+o
